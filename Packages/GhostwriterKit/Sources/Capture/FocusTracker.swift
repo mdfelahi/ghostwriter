@@ -11,6 +11,8 @@ public final class FocusTracker {
     public var onDiagnostics: ((ReadDiagnostics) -> Void)?
     /// Called when the frontmost app reports that another of its windows took focus.
     public var onFocusedWindowChange: ((AppIdentity) -> Void)?
+    /// Called when a read finds whether a terminal's focused element gives a screen Ghostwriter can read.
+    public var onTerminalReadability: ((_ bundleID: String, _ readable: Bool) -> Void)?
     public var includesOwnApp = false {
         didSet {
             guard includesOwnApp != oldValue, isRunning else { return }
@@ -107,8 +109,14 @@ public final class FocusTracker {
             app, rule: rule(for: app.identity.bundleID), readsTerminalAgentPrompts: readsTerminalAgentPrompts
         )
         onDiagnostics?(outcome.diagnostics)
+        reportTerminalReadability(outcome, for: app)
         guard case .field(let snapshot) = outcome.result, siteReason(snapshot) == nil else { return nil }
         return snapshot
+    }
+
+    /// Where each span sits on screen in `field`, if it is still the field last read and it reports bounds.
+    public func textBounds(of spans: [TextSpan], in field: FieldID) async -> [CGRect?] {
+        await worker.bounds(of: spans, in: field)
     }
 
     fileprivate func accessibilityNotification(_ name: String) {
@@ -259,6 +267,7 @@ public final class FocusTracker {
             diagnostics.reason = reason
         }
         onDiagnostics?(diagnostics)
+        reportTerminalReadability(outcome, for: app)
         guard isRunning, app == target else { return }
         if outcome.retrySoon { pollUntilField() }
         if let strikesAllowed = transientStrikesAllowed(result) {
@@ -277,6 +286,11 @@ public final class FocusTracker {
         case .ineligible(let reason): publishUnfocused(app.identity, reason)
         case .timedOut: publishUnfocused(app.identity, .unreadable)
         }
+    }
+
+    private func reportTerminalReadability(_ outcome: ReadOutcome, for app: AppTarget) {
+        guard let readable = outcome.terminalReadable else { return }
+        onTerminalReadability?(app.identity.bundleID, readable)
     }
 
     /// Results that often last one read only: an app busy past the timeout, or focus between two elements.

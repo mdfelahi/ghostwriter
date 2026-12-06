@@ -35,8 +35,10 @@ struct SettingRow<Control: View>: View {
                 .labelsHidden()
         } label: {
             Text(title)
+                .dimmedWhenDisabled()
             if let subtitle {
                 Text(subtitle)
+                    .dimmedWhenDisabled(.secondary)
             }
         }
         .settingsSearchTarget(title)
@@ -63,11 +65,26 @@ extension View {
     func settingsSearchTarget(_ title: String) -> some View {
         modifier(SettingsSearchTarget(title: title))
     }
+
+    func dimmedWhenDisabled(_ enabledStyle: HierarchicalShapeStyle = .primary) -> some View {
+        modifier(DimmedWhenDisabled(enabledStyle: enabledStyle))
+    }
 }
 
 extension PermissionStatusRow {
     init(_ key: some SettingKey, isGranted: Bool, request: @escaping () -> Void, openSettings: @escaping () -> Void) {
         self.init(title: key.text.title, subtitle: key.text.subtitle, isGranted: isGranted, request: request, openSettings: openSettings)
+    }
+}
+
+/// A form draws disabled controls dimmed but leaves their labels at full strength. Tertiary is the
+/// system's color for disabled static text, as in System Settings.
+private struct DimmedWhenDisabled: ViewModifier {
+    let enabledStyle: HierarchicalShapeStyle
+    @Environment(\.isEnabled) private var isEnabled
+
+    func body(content: Content) -> some View {
+        content.foregroundStyle(isEnabled ? enabledStyle : .tertiary)
     }
 }
 
@@ -192,7 +209,7 @@ struct SettingsPaneIcon: View {
                 }
                 .overlay {
                     Image(systemName: symbol)
-                        .font(.system(size: size * 0.44, weight: .medium))
+                        .font(.system(size: symbolPointSize(symbol), weight: .medium))
                         .foregroundStyle(.white)
                 }
                 .frame(width: size, height: size)
@@ -200,6 +217,15 @@ struct SettingsPaneIcon: View {
         } else {
             AppIconTile(image: NSApp.applicationIconImage, size: size)
         }
+    }
+
+    private func symbolPointSize(_ symbol: String) -> CGFloat {
+        let pointSize = size * 0.44
+        let configuration = NSImage.SymbolConfiguration(pointSize: pointSize, weight: .medium)
+        guard let width = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+            .withSymbolConfiguration(configuration)?.size.width, width > 0
+        else { return pointSize }
+        return pointSize * min(1, size * 0.7 / width)
     }
 }
 

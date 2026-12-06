@@ -8,6 +8,7 @@ struct ReadOutcome: Sendable {
     var result: ReadResult
     var diagnostics: ReadDiagnostics
     var retrySoon: Bool
+    var terminalReadable: Bool?
 }
 
 struct ObserverRegistration: @unchecked Sendable {
@@ -41,12 +42,12 @@ actor CaptureWorker {
     func attach(_ app: AppTarget, rule: AppRule, registration: ObserverRegistration?) -> Bool {
         detach()
         let appElement = AXElement.application(app.identity.pid)
-        let excluded = Self.isExcluded(app, rule: rule)
-        var (wroteFlags, pending) = excluded
-            ? (false, []) : prepare(app, rule: rule, appElement: appElement, steps: PreparationStep.webContent)
+        let preparesWebContent = Self.preparesWebContent(app, rule: rule)
+        var (wroteFlags, pending) = preparesWebContent
+            ? prepare(app, rule: rule, appElement: appElement, steps: PreparationStep.webContent) : (false, [])
         enhancedFallback.arm(
             pid: app.identity.pid, at: .now,
-            allowed: !excluded && engine(of: app) != .other && rule.needsEnhancedUserInterface != true
+            allowed: preparesWebContent && engine(of: app) != .other && rule.needsEnhancedUserInterface != true
         )
         self.registration = registration
         if let registration, !addAppNotifications(appElement, registration) {
@@ -80,6 +81,7 @@ actor CaptureWorker {
             bundleID: app.identity.bundleID, duration: .zero, textPath: .none, caretSource: .none, reason: nil
         )
         var retrySoon = false
+        var terminalReadable: Bool?
         let result: ReadResult
         if SecureInput.isEnabled {
             result = .ineligible(.secureInputActive)
@@ -89,7 +91,8 @@ actor CaptureWorker {
             let preparing = retryPreparation(app, rule: rule)
             do {
                 (result, retrySoon) = try readFocused(
-                    app, rule: rule, readsTerminalAgentPrompts: readsTerminalAgentPrompts, diagnostics: &diagnostics
+                    app, rule: rule, readsTerminalAgentPrompts: readsTerminalAgentPrompts, diagnostics: &diagnostics,
+                    terminalReadable: &terminalReadable
                 )
                 retrySoon = retrySoon || preparing
             } catch {
@@ -107,11 +110,41 @@ actor CaptureWorker {
         diagnostics.reason = result.reason
         diagnostics.axCalls = AXElement.callCount - callsBefore
         Self.signposter.endInterval("FieldRead", signpost, "\(diagnostics.axCalls) calls")
-        return ReadOutcome(pid: app.identity.pid, result: result, diagnostics: diagnostics, retrySoon: retrySoon)
+        return ReadOutcome(
+            pid: app.identity.pid, result: result, diagnostics: diagnostics, retrySoon: retrySoon,
+            terminalReadable: terminalReadable
+        )
+    }
+
+    /// Bounds of each span in the field last read, measured from its caret; nil where the field gives none.
+    func bounds(of spans: [TextSpan], in field: FieldID) -> [CGRect?] {
+        guard let element = context?.element, element.cfHash == field.elementHash else { return spans.map { _ in nil } }
+        do {
+            guard let selection = AXDecode.range(try element.value(kAXSelectedTextRangeAttribute)) else {
+                return spans.map { _ in nil }
+            }
+            let caret = selection.location + selection.length
+            return spans.map { span -> CGRect? in
+                let location = caret + span.offset
+                guard location >= 0, span.length > 0,
+                      let parameter = AXDecode.rangeValue(CFRange(location: location, length: span.length))
+                else { return nil }
+                do throws(AXFailure) {
+                    return AXDecode.rect(try element.parameterized(kAXBoundsForRangeParameterizedAttribute, parameter))
+                } catch {
+                    Self.log.debug("Reading the bounds of a word failed: \(error.code.rawValue)")
+                    return nil
+                }
+            }
+        } catch {
+            Self.log.debug("Reading text bounds failed: \(error.code.rawValue)")
+            return spans.map { _ in nil }
+        }
     }
 
     private func readFocused(
-        _ app: AppTarget, rule: AppRule, readsTerminalAgentPrompts: Bool, diagnostics: inout ReadDiagnostics
+        _ app: AppTarget, rule: AppRule, readsTerminalAgentPrompts: Bool, diagnostics: inout ReadDiagnostics,
+        terminalReadable: inout Bool?
     ) throws(AXFailure) -> (ReadResult, Bool) {
         let appElement = AXElement.application(app.identity.pid)
         guard let focused = try appElement.element(kAXFocusedUIElementAttribute) else {
@@ -129,6 +162,7 @@ actor CaptureWorker {
         } else {
             fieldContext = try reader.context(for: focused)
             context = fieldContext
+            terminalReadable = fieldContext.terminalReadable
             if fieldContext.verdict == nil { observeField(focused) } else { unobserveField() }
         }
         if let verdict = fieldContext.verdict { return (.ineligible(verdict), false) }
@@ -137,6 +171,11 @@ actor CaptureWorker {
 
     private static func isExcluded(_ app: AppTarget, rule: AppRule) -> Bool {
         AppCatalog.passwordManagers.contains(app.identity.bundleID) || rule.completionsEnabled == false
+    }
+
+    /// No terminal source reads the web tree, so terminals get none of the flag writes.
+    static func preparesWebContent(_ app: AppTarget, rule: AppRule) -> Bool {
+        !isExcluded(app, rule: rule) && !BuiltInAppRules.isTerminal(app.identity.bundleID)
     }
 
     /// Exposes web content in Electron and Chromium apps, on each activation. Reading the app's role turns on a
@@ -173,7 +212,8 @@ actor CaptureWorker {
         }
         guard retry.isDue(at: now) else { return true }
         let appElement = AXElement.application(app.identity.pid)
-        var (_, pending) = prepare(app, rule: rule, appElement: appElement, steps: retry.steps)
+        var (_, pending) = Self.preparesWebContent(app, rule: rule)
+            ? prepare(app, rule: rule, appElement: appElement, steps: retry.steps) : (false, [])
         if retry.steps.contains(.appNotifications), let registration, !addAppNotifications(appElement, registration) {
             pending.insert(.appNotifications)
         }

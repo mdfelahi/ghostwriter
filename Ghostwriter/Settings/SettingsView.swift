@@ -160,6 +160,7 @@ private struct SettingsDetail: View {
         switch pane {
         case .general: GeneralPane()
         case .suggestions: SuggestionsPane()
+        case .typos: TyposPane()
         case .shortcuts: ShortcutsPane()
         case .model: ModelPane()
         case .context: ContextPane()
