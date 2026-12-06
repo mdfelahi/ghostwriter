@@ -20,6 +20,7 @@ enum WritingPrompts {
         "\(label(for: action)):\n\n\(text)"
     }
 
+    @available(macOS 26, *)
     static func options(for action: WritingAction, text: String) -> GenerationOptions {
         let estimatedTokens = max(16, text.utf8.count / 3)
         let budget = switch action {
@@ -29,7 +30,12 @@ enum WritingPrompts {
         }
         switch action {
         case .fixGrammar, .translate:
+            #if compiler(>=6.3)
             return GenerationOptions(samplingMode: .greedy, maximumResponseTokens: budget)
+            #else
+            // The macOS 26 SDK (Xcode 26) names this parameter `sampling`.
+            return GenerationOptions(sampling: .greedy, maximumResponseTokens: budget)
+            #endif
         case .rephrase:
             return GenerationOptions(temperature: 0.5, maximumResponseTokens: budget)
         case .shorten, .expand, .formal, .casual:

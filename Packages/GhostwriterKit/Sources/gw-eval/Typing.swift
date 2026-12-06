@@ -83,7 +83,12 @@ func simulateTyping(_ options: Options, set: URL) async throws {
     let rows = try loadRows(from: set, limit: options.limit).filter { $0.truth != nil }
     let suggester: any Suggester = switch options.backend {
     case .llama: try await LlamaSuggester(harness: Harness.load(options))
-    case .foundation: try await FoundationSuggester.load(maxWords: options.maxWords)
+    case .foundation:
+        if #available(macOS 26, *) {
+            try await FoundationSuggester.load(maxWords: options.maxWords)
+        } else {
+            throw UsageError("--foundation needs macOS 26 or later")
+        }
     }
     let interval = options.typingSpeed.map { 1000 / $0 }
     var results: [TypingResult] = []

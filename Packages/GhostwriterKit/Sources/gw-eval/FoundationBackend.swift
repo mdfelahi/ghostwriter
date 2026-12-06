@@ -4,6 +4,7 @@ import Inference
 
 /// Apple's on-device model as the autocompleter. It is instruction-tuned and exposes no token probabilities,
 /// so it is asked for the next words and its reply is fitted to the caret.
+@available(macOS 26, *)
 struct FoundationSuggester: Suggester {
     let maxWords: Int
     let model: SystemLanguageModel
@@ -11,9 +12,11 @@ struct FoundationSuggester: Suggester {
     static func load(maxWords: Int) async throws -> FoundationSuggester {
         let model = SystemLanguageModel(guardrails: .permissiveContentTransformations)
         guard model.isAvailable else { throw UsageError("Apple's on-device model is unavailable: \(model.availability)") }
+        #if compiler(>=6.3)
         if #available(macOS 27.0, *) {
             print("model \(model.variant.displayName), context \(model.contextSize) tokens")
         }
+        #endif
         return FoundationSuggester(maxWords: maxWords, model: model)
     }
 
@@ -27,7 +30,7 @@ struct FoundationSuggester: Suggester {
         do {
             reply = try await session.respond(
                 to: Self.prompt(row: row, before: before),
-                options: GenerationOptions(samplingMode: .greedy, maximumResponseTokens: 4 * maxWords + 4)
+                options: Self.greedy(maximumResponseTokens: 4 * maxWords + 4)
             ).content
         } catch let error as LanguageModelSession.GenerationError {
             FileHandle.standardError.write(Data("\(row.id): no suggestion: \(error.localizedDescription)\n".utf8))
@@ -35,6 +38,14 @@ struct FoundationSuggester: Suggester {
         }
         let text = Self.fitted(reply, after: before, maxWords: maxWords)
         return text.isEmpty ? [] : [Candidate(text: text, score: 0)]
+    }
+
+    static func greedy(maximumResponseTokens: Int) -> GenerationOptions {
+        #if compiler(>=6.3)
+        GenerationOptions(samplingMode: .greedy, maximumResponseTokens: maximumResponseTokens)
+        #else
+        GenerationOptions(sampling: .greedy, maximumResponseTokens: maximumResponseTokens)
+        #endif
     }
 
     static func instructions(maxWords: Int) -> String {

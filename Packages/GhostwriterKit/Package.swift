@@ -6,7 +6,7 @@ let swift6: [SwiftSetting] = [.swiftLanguageMode(.v6)]
 let package = Package(
     name: "GhostwriterKit",
     platforms: [
-        .macOS("26.0")
+        .macOS(.v15)
     ],
     products: [
         .library(name: "GWCore", targets: ["GWCore"]),

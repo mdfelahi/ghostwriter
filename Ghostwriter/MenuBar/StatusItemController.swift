@@ -52,7 +52,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     private func observeIconState() {
         iconTask = Task { [weak self, preferences, appState, appRules = services.appRules] in
             let switcher = SuggestionSwitch(preferences: preferences, appState: appState, appRules: appRules)
-            let states = Observations {
+            let state = { @MainActor in
                 let front = appState.frontmostApp.flatMap { $0.bundleID == Bundle.main.bundleIdentifier ? nil : $0 }
                 return IconState(
                     visible: preferences.showsMenuBarIcon,
@@ -62,8 +62,10 @@ final class StatusItemController: NSObject, NSMenuDelegate {
                     count: preferences.showWordCountInMenuBar && appState.wordsToday > 0 ? appState.wordsToday : nil
                 )
             }
-            for await state in states {
-                self?.applyIcon(state)
+            if #available(macOS 26, *) {
+                for await state in Observations({ state() }) { self?.applyIcon(state) }
+            } else {
+                for await state in legacyObservations(state) { self?.applyIcon(state) }
             }
         }
     }
@@ -172,7 +174,9 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         menu.addItem(.separator())
         let settings = actionItem("Settings\u{2026}", #selector(openSettings))
         settings.keyEquivalent = ","
+        #if compiler(>=6.3)
         if #available(macOS 27, *) { settings.preferredImageVisibility = .hidden }
+        #endif
         menu.addItem(settings)
         if showsExtras {
             let updates = actionItem("Check for Updates\u{2026}", #selector(checkForUpdates))

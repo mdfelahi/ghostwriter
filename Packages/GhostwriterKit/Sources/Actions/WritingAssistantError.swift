@@ -42,11 +42,17 @@ public enum WritingAssistantError: LocalizedError, Sendable, Equatable {
 
     static func from(_ error: any Error) -> any Error {
         if error is WritingAssistantError || error is CancellationError { return error }
+        #if compiler(>=6.3)
+        // `LanguageModelError` and friends ship in the macOS 27 SDK (Xcode 27). Older SDKs skip this mapping.
         if #available(macOS 27, *), let mapped = fromCurrent(error) { return mapped }
-        if let generation = error as? LanguageModelSession.GenerationError { return from(generation) }
+        #endif
+        if #available(macOS 26, *), let generation = error as? LanguageModelSession.GenerationError {
+            return from(generation)
+        }
         return WritingAssistantError.failed(error.localizedDescription)
     }
 
+    #if compiler(>=6.3)
     @available(macOS 27, *)
     private static func fromCurrent(_ error: any Error) -> WritingAssistantError? {
         if let error = error as? LanguageModelError {
@@ -65,7 +71,9 @@ public enum WritingAssistantError: LocalizedError, Sendable, Equatable {
         }
         return nil
     }
+    #endif
 
+    @available(macOS 26, *)
     private static func from(_ error: LanguageModelSession.GenerationError) -> WritingAssistantError {
         switch error {
         case .exceededContextWindowSize: .textTooLong

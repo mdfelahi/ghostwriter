@@ -34,8 +34,10 @@ public enum ClipboardReader {
 
     /// True when the user set Ghostwriter to always paste from other apps in System Settings. Until then
     /// clipboard text stays unread, so suggestions never trigger the system's paste alert.
+    /// macOS before 15.4 has no paste alert and always lets apps read the clipboard.
     public static var accessAllowed: Bool {
-        NSPasteboard.general.accessBehavior == .alwaysAllow
+        guard #available(macOS 15.4, *) else { return true }
+        return NSPasteboard.general.accessBehavior == .alwaysAllow
     }
 
     /// Reads the clipboard once so macOS shows its paste alert and lists Ghostwriter in System Settings,

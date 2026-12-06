@@ -89,8 +89,8 @@ private struct SwapRow {
         await engine.clearCache()
         for await _ in engine.suggestions(for: try request(typed: 0, new: false)).updates {}
 
-        let shown = Mutex<[Shown]>([])
-        let ready = Mutex<Double?>(nil)
+        let shown = SharedMutex<[Shown]>([])
+        let ready = SharedMutex<Double?>(nil)
         let start = ContinuousClock.now
         var listeners: [Task<Void, Never>] = []
         var staging: Task<Void, Never>?
@@ -102,7 +102,7 @@ private struct SwapRow {
                 swapStart = milliseconds(since: start)
                 if mode == .staged {
                     let prompt = try request(typed: typed, new: true).prompt
-                    staging = Task {
+                    staging = Task { [engine, ready, start] in
                         if await engine.stage(prompt: prompt) { ready.withLock { $0 = milliseconds(since: start) } }
                     }
                 }
@@ -116,7 +116,7 @@ private struct SwapRow {
             let next = try request(typed: typed, new: new)
             buildMilliseconds.append(milliseconds(since: building))
             let subscription = engine.suggestions(for: next)
-            listeners.append(Task {
+            listeners.append(Task { [subscription, shown, start] in
                 for await update in subscription.updates where !update.candidates.isEmpty {
                     let candidates = update.candidates.map { folded($0.text) }
                     shown.withLock { $0.append(Shown(time: milliseconds(since: start), typed: typed, candidates: candidates, fromNew: new)) }
@@ -175,5 +175,17 @@ private struct SwapRow {
             result.censored.append(wait == nil)
         }
         return result
+    }
+}
+
+/// A `Mutex` in a class, so escaping task closures can capture it by reference. Swift 6.2 (Xcode 26)
+/// refuses to send closures that capture a local noncopyable `Mutex`.
+private final class SharedMutex<Value: Sendable>: Sendable {
+    private let mutex: Mutex<Value>
+
+    init(_ value: Value) { mutex = Mutex(value) }
+
+    func withLock<Result: Sendable>(_ body: (inout sending Value) throws -> sending Result) rethrows -> sending Result {
+        try mutex.withLock(body)
     }
 }

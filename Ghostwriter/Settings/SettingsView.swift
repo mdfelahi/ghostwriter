@@ -40,7 +40,10 @@ struct SettingsView: View {
         .frame(width: Self.width)
         .frame(minHeight: 480, idealHeight: 640)
         .searchable(text: $query, placement: .sidebar)
-        .onSubmit(of: .search) { focusesAbout = navigation.pane == .about }
+        .onSubmit(of: .search) {
+            // Before macOS 26 About is in the one sidebar list, which takes the focus either way.
+            if #available(macOS 26, *) { focusesAbout = navigation.pane == .about } else { focusesAbout = false }
+        }
         // The divider can still be dragged past its minimum to collapse the sidebar, and with no
         // toggle there would be no way to bring it back, so it is put straight back.
         .onChange(of: columns) { _, visibility in
@@ -76,17 +79,37 @@ private struct SettingsSidebar: View {
     private var showsAbout: Bool { query.isEmpty || SettingsPane.about.isFound(by: query) }
 
     var body: some View {
-        List(selection: $selection) {
-            ForEach(groups, id: \.first) { group in
-                Section {
-                    ForEach(group, content: row)
-                }
+        Group {
+            if #available(macOS 26, *) {
+                pinnedAboutSidebar
+            } else {
+                singleListSidebar
             }
+        }
+        .overlay {
+            if groups.isEmpty, !showsAbout {
+                Text("No Results")
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var paneSections: some View {
+        ForEach(groups, id: \.first) { group in
+            Section {
+                ForEach(group, content: row)
+            }
+        }
+    }
+
+    private var pinnedAboutSidebar: some View {
+        List(selection: $selection) {
+            paneSections
         }
         .focused(focusesAbout, equals: false)
         // A second list on the same selection, so About keeps the sidebar's highlight and insets.
         // A bar, not an inset, so rows scrolling under it get the search field's edge effect.
-        .safeAreaBar(edge: .bottom, spacing: 0) {
+        .safeAreaBarCompat(edge: .bottom, spacing: 0) {
             if showsAbout {
                 List(selection: $selection) {
                     row(.about)
@@ -102,12 +125,20 @@ private struct SettingsSidebar: View {
         .onChange(of: selection, initial: true) { _, pane in
             if query.isEmpty { focusesAbout.wrappedValue = pane == .about }
         }
-        .overlay {
-            if groups.isEmpty, !showsAbout {
-                Text("No Results")
-                    .foregroundStyle(.secondary)
+    }
+
+    /// Before macOS 26 a sidebar search field goes into every list in the sidebar, so a second list for
+    /// About would get a search field of its own. About is the last section of the one list instead.
+    private var singleListSidebar: some View {
+        List(selection: $selection) {
+            paneSections
+            if showsAbout {
+                Section {
+                    row(.about)
+                }
             }
         }
+        .focused(focusesAbout, equals: false)
     }
 
     private func row(_ pane: SettingsPane) -> some View {

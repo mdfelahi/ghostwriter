@@ -16,7 +16,8 @@ enum LanguageSupport {
     }
 
     static func isSupported(_ code: String) -> Bool {
-        SystemLanguageModel.default.supportsLocale(Locale(identifier: code))
+        guard #available(macOS 26, *) else { return false }
+        return SystemLanguageModel.default.supportsLocale(Locale(identifier: code))
     }
 
     static func displayName(_ code: String) -> String {

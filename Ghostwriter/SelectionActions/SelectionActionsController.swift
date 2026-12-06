@@ -148,6 +148,7 @@ private final class SelectionActionsPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
-private final class FirstClickHostingView<Content: View>: NSHostingView<Content> {
+/// Not generic: Swift 6.2 (Xcode 26) crashes while optimizing the deinit of a generic NSHostingView subclass.
+private final class FirstClickHostingView: NSHostingView<SelectionActionsView> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }

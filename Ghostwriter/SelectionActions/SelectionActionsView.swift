@@ -19,12 +19,11 @@ struct SelectionActionsView: View {
     @Namespace private var glass
 
     var body: some View {
-        GlassEffectContainer(spacing: 8) {
+        GlassContainer(spacing: 8) {
             VStack(alignment: .leading, spacing: 8) {
                 if placement == .above { resultCard }
                 SelectionToolbar(model: model, labelEdge: placement == .below ? .bottom : .top, close: close)
-                    .glassEffect(.regular, in: .capsule)
-                    .glassEffectID("toolbar", in: glass)
+                    .glassSurface(in: Capsule(), id: "toolbar", namespace: glass)
                     .zIndex(1)
                 if placement == .below { resultCard }
             }
@@ -38,8 +37,7 @@ struct SelectionActionsView: View {
         if model.phase != .choosing {
             ResultCard(model: model, replace: replace, copy: copy)
                 .frame(width: Self.cardWidth, alignment: .leading)
-                .glassEffect(.regular, in: .rect(cornerRadius: 20))
-                .glassEffectID("result", in: glass)
+                .glassSurface(in: RoundedRectangle(cornerRadius: 20), id: "result", namespace: glass)
         }
     }
 }

@@ -2,7 +2,7 @@ name: Ghostwriter
 options:
   bundleIdPrefix: com.mshl
   deploymentTarget:
-    macOS: "26.0"
+    macOS: "15.0"
   projectFormat: xcode16_0
   xcodeVersion: "27.0"
   developmentLanguage: en

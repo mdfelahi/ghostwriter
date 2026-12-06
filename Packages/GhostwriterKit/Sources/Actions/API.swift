@@ -11,10 +11,18 @@ public enum WritingAction: String, Sendable, Codable, CaseIterable, Identifiable
 public struct WritingAssistant: Sendable {
     public init() {}
 
-    public static var isAvailable: Bool { SystemLanguageModel.default.isAvailable }
+    /// Apple Intelligence (the FoundationModels framework) needs macOS 26. On older macOS writing actions are
+    /// reported as unavailable and everything else in the app keeps working.
+    public static var isAvailable: Bool {
+        guard #available(macOS 26, *) else { return false }
+        return SystemLanguageModel.default.isAvailable
+    }
+
+    static let needsNewerMacOS = "Writing actions need Apple Intelligence on macOS 26 or later."
 
     public static var unavailableReason: String? {
-        switch SystemLanguageModel.default.availability {
+        guard #available(macOS 26, *) else { return needsNewerMacOS }
+        return switch SystemLanguageModel.default.availability {
         case .available:
             nil
         case .unavailable(.deviceNotEligible):
@@ -34,6 +42,7 @@ public struct WritingAssistant: Sendable {
             let task = Task {
                 do {
                     let target = try Self.validate(action, text: text, targetLanguage: targetLanguage)
+                    guard #available(macOS 26, *) else { throw WritingAssistantError.unavailable(Self.needsNewerMacOS) }
                     let session = LanguageModelSession(
                         model: SystemLanguageModel(guardrails: .permissiveContentTransformations),
                         instructions: WritingPrompts.instructions(for: action, targetLanguage: target)
@@ -59,7 +68,7 @@ public struct WritingAssistant: Sendable {
     }
 
     public func prewarm() {
-        guard Self.isAvailable else { return }
+        guard #available(macOS 26, *), Self.isAvailable else { return }
         LanguageModelSession(model: SystemLanguageModel(guardrails: .permissiveContentTransformations)).prewarm()
     }
 
@@ -70,6 +79,7 @@ public struct WritingAssistant: Sendable {
         let sample = context.isEmpty ? original : context
         try Self.checkLanguage(of: sample)
         let language = LanguageSupport.dominantLanguage(of: sample)
+        guard #available(macOS 26, *) else { throw WritingAssistantError.unavailable(Self.needsNewerMacOS) }
         let session = LanguageModelSession(instructions: WritingPrompts.synonymInstructions)
         do {
             let response = try await session.respond(
@@ -88,6 +98,7 @@ public struct WritingAssistant: Sendable {
 
     public func fill(instruction: String, context: String) async throws -> String {
         try Self.checkAvailable()
+        guard #available(macOS 26, *) else { throw WritingAssistantError.unavailable(Self.needsNewerMacOS) }
         let session = LanguageModelSession(
             model: SystemLanguageModel(guardrails: .permissiveContentTransformations),
             instructions: WritingPrompts.fillInstructions
@@ -131,6 +142,7 @@ public struct WritingAssistant: Sendable {
     }
 }
 
+@available(macOS 26, *)
 @Generable
 struct Alternatives {
     @Guide(description: "Replacement words or short phrases, best first", .maximumCount(8))
