@@ -190,25 +190,30 @@ private actor ConcurrencyTracker {
 }
 
 @Suite struct SynonymCleaning {
+    @available(macOS 26, *)
     @Test func dropsOriginalDuplicatesAndEmpties() {
         let cleaned = Alternatives.cleaned(["quick", "Fast", "fast", " ", "rapid.", "swift"], original: "fast")
         #expect(cleaned == ["quick", "rapid", "swift"])
     }
 
+    @available(macOS 26, *)
     @Test func dropsSuggestionsThatGrowOrRepeatTheWord() {
         let cleaned = Alternatives.cleaned(["verify", "verify the amount", "confirm the sum", "double-check"], original: "confirm")
         #expect(cleaned == ["verify", "double-check"])
     }
 
+    @available(macOS 26, *)
     @Test func multiWordOriginalAllowsOneExtraWord() {
         let cleaned = Alternatives.cleaned(["proceed", "go ahead", "carry on with it", "push ahead now"], original: "move forward")
         #expect(cleaned == ["proceed", "go ahead", "push ahead now"])
     }
 
+    @available(macOS 26, *)
     @Test func matchesCapitalizationOfOriginal() {
         #expect(Alternatives.cleaned(["quick", "rapid"], original: "Fast") == ["Quick", "Rapid"])
     }
 
+    @available(macOS 26, *)
     @Test func capsAtEight() {
         let items = (1...12).map { "word\($0)" }
         #expect(Alternatives.cleaned(items, original: "x").count == 8)

@@ -103,7 +103,7 @@ private func shared(_ length: Int) -> String {
         let middle = line.index(line.startIndex, offsetBy: 100_000)
         var writing = FieldWriting(baseline: line)
         writing.typed(reply.count)
-        let excerpt = try #require(writing.excerpt(of: line[..<middle] + reply + line[middle...]))
+        let excerpt = try #require(writing.excerpt(of: String(line[..<middle]) + reply + String(line[middle...])))
         #expect(excerpt.contains(reply))
         #expect(excerpt.count <= FieldWriting.maximumLength)
     }

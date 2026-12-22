@@ -376,7 +376,7 @@ import Testing
         var generator = SplitMix(seed: 7)
         var text = "i saw the"
         var stages = 0
-        let staged = Atomic<Int>(0)
+        let staged = SharedCount()
         let pieces = [" quick", " q", "u", " lazy", " dog", ".", " a", " red", " c", "at", " ", " then"]
         for _ in 0..<120 {
             switch generator.next() % 10 {
@@ -393,18 +393,23 @@ import Testing
                 stages += 1
                 Task {
                     _ = await toy.engine.stage(prompt: prompt)
-                    staged.add(1, ordering: .relaxed)
+                    staged.value.add(1, ordering: .relaxed)
                 }
             }
             _ = subscription
         }
-        while staged.load(ordering: .relaxed) < stages {
+        while staged.value.load(ordering: .relaxed) < stages {
             if await toy.engine.runUnit() == nil { await Task.yield() }
         }
         while await toy.engine.runUnit() != nil {}
         await toy.engine.clearCache()
         #expect(toy.context.busySequences == 0)
     }
+}
+
+/// A class, because Swift 6.2 rejects a task that captures a local `Atomic`.
+private final class SharedCount: Sendable {
+    let value = Atomic<Int>(0)
 }
 
 struct SplitMix {
