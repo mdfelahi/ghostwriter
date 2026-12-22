@@ -38,10 +38,10 @@ Your words never leave this Mac.
 
 - Ghostwriter has no cloud service, no account, no analytics and no telemetry.
 - It connects to the internet for two things only: model downloads from Hugging Face and update checks.
-- It never reads or records text from secure fields, payment card and one-time code fields, password managers or apps you exclude. It never records what you type in a terminal.
+- It never reads or records text from secure fields, payment card and one-time code fields, password managers or apps you exclude. It never records what you type in a terminal or a private browser window.
 - While suggestions are off everywhere, it records nothing, unloads its model and reads text only for a shortcut you press.
 - Recorded writing, snippets and statistics are in one database file on your Mac, encrypted with AES-256 ([SQLCipher](https://www.zetetic.net/sqlcipher/)). The key is a random one in your login keychain, made on first launch. Settings > Privacy & Data shows the file, and you can erase it there.
-- Screenshots for text recognition (optional) stay in memory and are discarded at once.
+- Optional screenshots for text recognition and matching the field’s background stay in memory and are discarded at once.
 - Text from the window you just left is read once as you switch away, and only fields you start typing in within 10 minutes use it. It stays in memory, and is never read from password managers, terminals, or apps and sites you exclude.
 
 ## Install
@@ -67,7 +67,7 @@ A full-screen setup walks you through these steps:
 1. **Accessibility** (required): lets Ghostwriter read the field you type in and type the words you take.
 2. **A model.** Ghostwriter recommends one for your Mac's memory and chip, then downloads it in the background and checks its checksum. Base models already on your Mac are listed under Found on this Mac; Use links one in without copying it.
 3. **Make it yours** (optional): your name, a few lines about how you write, learning from your writing, and fixing obvious typos as you type.
-4. **Context** (optional): text from the window you type in, screenshots for apps that hide their text (Screen Recording), and text you copied (Paste from Other Apps).
+4. **Context** (optional): text from the window you type in, screenshots for text and colors that Accessibility can't read (Screen Recording), and text you copied (Paste from Other Apps).
 5. **Try it** in a practice field, then choose whether Ghostwriter opens at login.
 
 Press Esc to skip the setup. Settings > General > Replay Onboarding shows it again.
@@ -115,6 +115,12 @@ To use your own model, put a base `.gguf` file in `~/Library/Application Support
 <summary><strong>Suggestions do not appear in an app.</strong></summary>
 
 Some apps, often web or Electron apps, do not give their text to Accessibility. Open Settings > Apps, add the app and turn on "Improve compatibility". If the app still hides its text, allow Screen Recording so Ghostwriter can read text from a screenshot of the window. VS Code and editors built on it give the text of their chat box only while `editor.accessibilitySupport` is `auto` or `on`: if you answered No when VS Code asked about screen reader usage, set it back and restart VS Code. In a field where suggestions do not start automatically, press Suggest now (<kbd>⌃</kbd> <kbd>`</kbd>).
+</details>
+
+<details>
+<summary><strong>Suggestions do not appear in Google Docs.</strong></summary>
+
+Google Docs draws its pages as an image and gives its text to Accessibility only with braille support on. In the document, open Tools > Accessibility and turn on "Turn on screen reader support" and "Turn on braille support".
 </details>
 
 <details>

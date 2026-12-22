@@ -34,7 +34,11 @@ final class FieldContext {
     var kind: FieldKind = .unknown
     var terminalSource: (any TerminalScreenSource)?
     var terminalReadable: Bool?
+    var canvas: CanvasDocument?
+    var isWeb = false
+    var lineLayout: (height: CGFloat, style: FieldStyle, layout: FieldStyle.LineLayout)?
     var style: (caret: Int, value: FieldStyle)?
+    var zoom: (height: CGFloat, style: FieldStyle, scale: Double)?
     var matchedFont: (size: Double, family: String?)?
     let calibration = CaretCalibration()
 
@@ -119,6 +123,11 @@ struct FieldReader {
         let bundleID = app.identity.bundleID
 
         if AppCatalog.browsers.contains(bundleID), webArea == nil { return rejected(.addressBar) }
+        var canvas: CanvasDocument?
+        if CanvasDocument.isMirror(frameURLs: ancestry.webAreaURLs) {
+            guard role == kAXTextAreaRole, let webArea else { return rejected(.notTextInput) }
+            canvas = CanvasDocument(in: webArea)
+        }
         let identifier = AXDecode.string(attributes[kAXIdentifierAttribute]) ?? ""
         if Self.mailAddressFields.contains(identifier) || ancestry.inSaveOrOpenPanel { return rejected(.excludedField) }
 
@@ -147,6 +156,7 @@ struct FieldReader {
 
         let context = FieldContext(element: element, rule: rule, role: role, verdict: nil)
         context.terminalSource = terminalSource
+        context.canvas = canvas
         context.terminalReadable = terminalReadable
         context.label = label
         context.language = AXDecode.nonEmptyString(attributes[AXName.language])
@@ -157,6 +167,7 @@ struct FieldReader {
             context.url = AXDecode.url(windowAttributes[kAXDocumentAttribute])
         }
         if let webArea {
+            context.isWeb = true
             let webAttributes = try webArea.values([kAXURLAttribute, AXName.language])
             context.url = AXDecode.url(webAttributes[kAXURLAttribute]) ?? context.url
             context.language = context.language ?? AXDecode.nonEmptyString(webAttributes[AXName.language])
@@ -208,17 +219,28 @@ struct FieldReader {
             kAXSelectedTextRangeAttribute, kAXNumberOfCharactersAttribute, kAXPositionAttribute, kAXSizeAttribute,
             AXName.markedRange,
         ])
-        let frame = Self.frame(attributes)
+        var frame = Self.frame(attributes)
         let count = AXDecode.int(attributes[kAXNumberOfCharactersAttribute])
 
         var text: ExtractedText?
         if let selection = AXDecode.range(attributes[kAXSelectedTextRangeAttribute]) {
-            text = try TextExtractor.range(element, selection: selection, count: count)
+            text = try TextExtractor.range(
+                element, selection: selection, count: count, indexedByMarkers: context.canvas != nil
+            )
         }
         if text == nil {
             text = try TextExtractor.markers(element)
         }
         guard let text else { return .ineligible(.unreadable) }
+        if context.canvas != nil, CanvasDocument.isPlaceholder(text.before + text.after) {
+            return .ineligible(.notTextInput)
+        }
+        var drawnCaret: CGRect?
+        if let canvas = context.canvas {
+            guard let located = try canvas.locate() else { return .ineligible(.unreadable) }
+            drawnCaret = located.caret
+            frame = located.page
+        }
         diagnostics.textPath = text.path
 
         if let frame, Self.isTooSmall(frame, length: text.totalLength, kind: context.kind, bundleID: app.identity.bundleID) {
@@ -227,15 +249,31 @@ struct FieldReader {
 
         let direction = FieldClassifier.direction(before: text.before, after: text.after)
         var style = try style(context, text: text)
-        let caret = try CaretLocator.caret(
-            element, text: text, frame: frame, style: style, direction: direction, calibration: context.calibration
-        )
+        let caret: CaretLocator.Caret
+        let visibleTextEnd: CGFloat?
+        if let drawnCaret {
+            caret = CaretLocator.Caret(rect: drawnCaret, source: .drawnCaret)
+            visibleTextEnd = nil
+        } else {
+            caret = try CaretLocator.caret(
+                element, text: text, frame: frame, style: style, direction: direction, calibration: context.calibration
+            )
+            visibleTextEnd = try CaretLocator.visibleTextEnd(
+                element, text: text, caret: caret.rect, frame: frame, direction: direction
+            )
+        }
         diagnostics.caretSource = caret.source
-        let visibleTextEnd = try CaretLocator.visibleTextEnd(
-            element, text: text, caret: caret.rect, frame: frame, direction: direction
-        )
-        if style.fontName == nil, let size = style.fontSize {
+        if style.fontName == nil, context.canvas == nil, let size = style.fontSize {
             style.fontName = try matchedFont(context, text: text, size: size, style: style)
+        }
+        if context.canvas == nil, caret.source != .estimate {
+            let height = caret.rect.height
+            let scale = zoom(context, text: text, caret: caret.rect, style: style)
+            if let size = style.fontSize { style.fontSize = size * scale }
+            style.lineLayout = lineLayout(context, text: text, style: style, height: height)
+            if case .textKit(let spacing) = style.lineLayout {
+                style.lineLayout = .textKit(spacingBelow: spacing * scale)
+            }
         }
 
         var snapshot = FieldSnapshot(
@@ -306,6 +344,29 @@ struct FieldReader {
         guard let cached, (0...3).contains(caret - cached.caret), cached.value.fontName != nil || caret == cached.caret
         else { return nil }
         return cached.value
+    }
+
+    private func zoom(_ context: FieldContext, text: ExtractedText, caret: CGRect, style: FieldStyle) -> Double {
+        guard !context.isWeb, let name = style.fontName, !name.hasPrefix("."), let size = style.fontSize, size > 0
+        else { return 1 }
+        if let cached = context.zoom, cached.height == caret.height, cached.style == style { return cached.scale }
+        guard let scale = try? CaretLocator.zoom(context.element, text: text, caret: caret, name: name, size: size)
+        else { return 1 }
+        context.zoom = (caret.height, style, scale)
+        return scale
+    }
+
+    /// Only ask for rich text again when the field's font or line height changes.
+    private func lineLayout(
+        _ context: FieldContext, text: ExtractedText, style: FieldStyle, height: CGFloat
+    ) -> FieldStyle.LineLayout {
+        guard let size = style.fontSize else { return .centered }
+        if context.isWeb { return .web }
+        guard height > size, style.fontName != nil else { return .centered }
+        if let cached = context.lineLayout, cached.height == height, cached.style == style { return cached.layout }
+        let layout = (try? CaretLocator.lineLayout(context.element, text: text)) ?? .centered
+        context.lineLayout = (height, style, layout)
+        return layout
     }
 
     /// Chromium reports the font size but not the font. Measured once per focus, and again when the size changes;

@@ -151,6 +151,7 @@ final class CompletionCoordinator {
     }
 
     func stop() {
+        overlay.resetBackground()
         recorder.finish()
         hideAll()
         cancelGeneration()
@@ -233,8 +234,8 @@ final class CompletionCoordinator {
                   !self.appState.isPaused(bundleID: app.bundleID) else { return false }
             return WindowSourceRules.allowsApp(app.bundleID, rule: self.services.appRules.effectiveRule(for: app.bundleID))
         }
-        recentWindows.allowsPages = { [weak self] app, urls in
-            guard let self else { return false }
+        recentWindows.allowsWindow = { [weak self] app, urls, title in
+            guard let self, !PrivateWindow.isPrivate(bundleID: app.bundleID, appName: app.name, title: title) else { return false }
             return WindowSourceRules.allowsPages(urls, in: app.bundleID) { self.services.appRules.rule(for: $0) }
         }
     }
@@ -260,6 +261,7 @@ final class CompletionCoordinator {
 
     /// The field keeps its focus while another app is in front, but keys pressed now go to that app.
     private func fieldAppLeft() {
+        overlay.resetBackground()
         clearPendingUndo()
         endDeleting()
         hideAll()
@@ -328,6 +330,7 @@ final class CompletionCoordinator {
     }
 
     private func leaveField() {
+        overlay.resetBackground()
         recorder.finish()
         autoSelectionTask?.cancel()
         typoCheck?.cancel()
@@ -1119,7 +1122,7 @@ final class CompletionCoordinator {
     /// Registered keys never reach `handleKey`, so each press clears what any other key press clears there.
     /// Hot keys fire in whichever app is in front: a press there acts on the field only if that app owns it.
     private func pressed(_ key: HotKey, _ action: () -> Void) {
-        if let front = NSWorkspace.shared.frontmostApplication?.processIdentifier, let field, front != field.app.pid {
+        if let front = tracker.keyboardFocusPID(), let field, front != field.app.pid {
             fieldAppLeft()
             TextInserter.post(key, to: front)
             return
@@ -1807,7 +1810,7 @@ final class CompletionCoordinator {
 
     private func replaceSelection(in snapshot: FieldSnapshot, with text: String) {
         let pid = snapshot.app.pid
-        if NSWorkspace.shared.frontmostApplication?.processIdentifier != pid {
+        if tracker.keyboardFocusPID() != pid {
             NSRunningApplication(processIdentifier: pid)?.activate()
         }
         let mode: InsertionMode = text.contains(where: \.isNewline) || text.count > 200 ? .paste : rule(for: snapshot).insertionMode ?? .standard
@@ -2171,7 +2174,15 @@ final class CompletionCoordinator {
 
     // MARK: Rules
 
+    /// A private browser window is never learned from, whatever the app's or the site's rule says.
     private func rule(for snapshot: FieldSnapshot) -> AppRule {
+        let rule = appAndSiteRule(for: snapshot)
+        guard PrivateWindow.isPrivate(bundleID: snapshot.app.bundleID, appName: snapshot.app.name, title: snapshot.windowTitle)
+        else { return rule }
+        return PrivateWindow.rule(rule, suggests: preferences.privateWindowSuggestions)
+    }
+
+    private func appAndSiteRule(for snapshot: FieldSnapshot) -> AppRule {
         let appRule = services.appRules.effectiveRule(for: snapshot.app.bundleID)
         guard let url = snapshot.url, let host = url.host() else { return appRule }
         let key = "domain:" + Self.normalizedHost(host)

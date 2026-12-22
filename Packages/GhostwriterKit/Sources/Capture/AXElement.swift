@@ -150,6 +150,10 @@ enum AXDecode {
         return AXElement(unsafeDowncast(value, to: AXUIElement.self))
     }
 
+    static func elements(_ value: CFTypeRef?) -> [AXElement] {
+        (value as? [AnyObject])?.compactMap { element($0) } ?? []
+    }
+
     static func range(_ value: CFTypeRef?) -> CFRange? {
         var range = CFRange()
         return unpack(value, .cfRange, &range) ? range : nil
@@ -219,5 +223,6 @@ enum AXName {
     static let fontBold = "AXFontBold"
     static let fontItalic = "AXFontItalic"
     static let foregroundColorText = "AXForegroundColor"
+    static let backgroundColorText = "AXBackgroundColor"
     static let markedRange = "AXTextInputMarkedRange"
 }
